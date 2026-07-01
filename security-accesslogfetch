@@ -1,0 +1,51 @@
+#!/bin/bash
+
+
+if [[ $EUID -ne 0 ]]; then
+    echo "Error: This script must be run as root (sudo)." >&2
+    exit 1
+fi
+
+
+tmp_dir=$(mktemp -d /tmp/logs_XXXXXX)
+current_dir=$(pwd)
+li_log="system_logs_$(date +%Y%m%d_%H%M%S).tar.gz.enc"
+
+echo "Collecting system logs..."
+
+
+if [[ -f /var/log/secure ]]; then
+    cp -p /var/log/secure "$tmp_dir/secure.log"
+elif [[ -f /var/log/auth.log ]]; then
+    cp -p /var/log/auth.log "$tmp_dir/auth.log"
+fi
+
+
+if [[ -d /var/log/apache2 ]]; then
+    find /var/log/apache2 -name "access.log*" -exec cp -p {} "$tmp_dir/" \;
+elif [[ -d /var/log/httpd ]]; then
+    find /var/log/httpd -name "access.log*" -exec cp -p {} "$tmp_dir/" \;
+fi
+
+
+if [[ -f /var/log/audit/audit.log ]]; then
+    cp -p /var/log/audit/audit.log "$tmp_dir/audit.log"
+elif [[ -f /var/log/audit.log ]]; then
+    cp -p /var/log/audit.log "$tmp_dir/audit.log"
+fi
+
+
+if [[ -n $(ls -A "$tmp_dir") ]]; then
+    echo "Files collected.Set Password for archieved file"
+    
+    cd "$tmp_dir" || exit 1
+    tar -czf - * | openssl enc -aes-256-cbc -salt -pbkdf2 -out "$current_dir/$li_log"
+    
+    cd "$current_dir" || exit 1
+    echo "Success! Encrypted archive created at: ./$li_log"
+else
+    echo "No matching log files found."
+fi
+
+
+rm -rf "$tmp_dir"
